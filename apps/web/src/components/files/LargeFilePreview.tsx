@@ -45,6 +45,8 @@ export default function LargeFilePreview(props: {
   readonly revealRequestId: number;
   readonly wordWrap: boolean;
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
+  readonly tocOpen?: boolean;
+  readonly onCloseToc?: (() => void) | undefined;
 }) {
   const plain = props.delimiter !== null || props.sizeBytes > FULL_TEXT_MAX_BYTES;
   return plain ? <PlainViewer {...props} /> : <FullTextPreview {...props} />;
@@ -103,6 +105,8 @@ function MarkdownText(
       relativePath={props.name}
       threadRef={props.threadRef}
       workspaceMutationId={props.workspaceMutationId}
+      {...(props.tocOpen !== undefined ? { tocOpen: props.tocOpen } : {})}
+      onCloseToc={props.onCloseToc}
     />
   );
 }

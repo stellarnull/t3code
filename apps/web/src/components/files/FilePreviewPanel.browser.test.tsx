@@ -215,10 +215,11 @@ import FilePreviewPanel from "./FilePreviewPanel";
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown", "t3code.markdownTocWidth"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
+  localStorage.removeItem(keys[2]!);
   state.file = null;
   state.readError = null;
   state.fileRefresh.mockReset();
@@ -1455,5 +1456,118 @@ describe("source file highlight quoting", () => {
     await vi.waitFor(() =>
       expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
     );
+  });
+});
+
+describe("rendered Markdown table of contents", () => {
+  it("keeps the right-side markdown table of contents collapsed by default, supports resizing, and jumps across chunks", async () => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+
+    const filler = Array.from(
+      { length: 28 },
+      (_, index) => `Paragraph ${index} with enough words to force chunked virtualization.`,
+    ).join("\n\n");
+    const markdown = [
+      "# Overview",
+      "",
+      filler,
+      "",
+      "## Architecture",
+      "",
+      filler,
+      "",
+      "### Final Details",
+      "",
+      "End of document.",
+    ].join("\n");
+
+    await using screen = await render(
+      <div className="flex h-[520px] w-[920px] flex-col">
+        {markdownPreview(false, markdown, "long-doc.md")}
+      </div>,
+    );
+
+    expect(screen.container.querySelector("[data-markdown-toc-pane]")).toBeNull();
+    const toggleButton = screen.getByRole("button", { name: "Show table of contents" });
+    await expect.element(toggleButton).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(toggleButton);
+
+    const tocPane = await vi.waitFor(() => {
+      const pane = screen.container.querySelector<HTMLElement>("[data-markdown-toc-pane]");
+      expect(pane).not.toBeNull();
+      return pane!;
+    });
+    const listContainer = screen.container.querySelector<HTMLElement>("[data-file-content-focus]")!;
+    expect(tocPane.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      listContainer.getBoundingClientRect().right - 2,
+    );
+
+    const detailsButton = await vi.waitFor(() => {
+      const button = Array.from(tocPane.querySelectorAll<HTMLButtonElement>("button")).find(
+        (candidate) => candidate.textContent?.trim() === "Final Details",
+      );
+      expect(button).toBeDefined();
+      return button!;
+    });
+
+    const handle = screen.getByRole("separator", { name: "Resize table of contents" });
+    const handleElement = handle.element() as HTMLElement;
+    const initialWidth = Math.round(tocPane.getBoundingClientRect().width);
+    const handleRect = handleElement.getBoundingClientRect();
+    handleElement.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: handleRect.left,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    handleElement.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        button: 0,
+        clientX: handleRect.left - 80,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    handleElement.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        clientX: handleRect.left - 80,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(Math.round(tocPane.getBoundingClientRect().width)).toBeGreaterThanOrEqual(
+        initialWidth + 70,
+      );
+      expect(Number(localStorage.getItem("t3code.markdownTocWidth"))).toBeGreaterThanOrEqual(
+        initialWidth + 70,
+      );
+    });
+
+    await userEvent.click(detailsButton);
+    await vi.waitFor(() => {
+      const targetHeading = Array.from(screen.container.querySelectorAll<HTMLElement>("h3")).find(
+        (el) => el.textContent?.trim() === "Final Details",
+      );
+      expect(targetHeading).toBeDefined();
+    });
+
+    const hideButtons = screen.getByRole("button", { name: "Hide table of contents" }).all();
+    await userEvent.click(hideButtons[0]!);
+    await vi.waitFor(() => {
+      expect(screen.container.querySelector("[data-markdown-toc-pane]")).toBeNull();
+    });
   });
 });

@@ -28,6 +28,7 @@ import {
   Code2Icon,
   CopyIcon,
   EyeIcon,
+  ListTreeIcon,
   Table2Icon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -40,6 +41,10 @@ import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { textDirection } from "~/textDirection";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
+import {
+  extractSingleMarkdownHeadings,
+  type MarkdownHeading,
+} from "@t3tools/shared/markdownHeadings";
 import { Button } from "~/components/ui/button";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { toastManager } from "~/components/ui/toast";
@@ -64,7 +69,14 @@ import {
   FileSurfaceNotice,
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
+import {
+  findRenderedHeadingElement,
+  MarkdownTocPane,
+  resolveActiveHeadingInContainer,
+} from "./MarkdownTocPane";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+
+const EMPTY_MARKDOWN_HEADINGS: ReadonlyArray<MarkdownHeading> = [];
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
 
@@ -231,6 +243,12 @@ export function AttachmentFilePreview(props: {
   const [reconnects, setReconnects] = useState(0);
   const [renderedPreferred, setRendered] = useState(true);
   const rendered = renderedPreferred && props.sourceOnly !== true;
+  const [markdownTocOpen, setMarkdownTocOpen] = useState(false);
+  const [activeHeadingKey, setActiveHeadingKey] = useState<string | null>(null);
+  const [markdownScrollSurface, setMarkdownScrollSurface] = useState<HTMLDivElement | null>(null);
+  const markdownScrollSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const ignoreNextTocSyncRef = useRef(false);
+  const tocSyncFrameRef = useRef<number | null>(null);
   const [revision, setRevision] = useState(0);
   const [content, setContent] = useState<{ text: string; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -377,6 +395,58 @@ export function AttachmentFilePreview(props: {
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
   const visibleContent = needsText ? content : null;
+  const showsRenderedMarkdown =
+    failure === null && kind === "markdown" && rendered && visibleContent !== null;
+  const markdownHeadings =
+    showsRenderedMarkdown && markdownTocOpen
+      ? extractSingleMarkdownHeadings(visibleContent.text)
+      : EMPTY_MARKDOWN_HEADINGS;
+  const syncActiveHeading = () => {
+    const surface = markdownScrollSurfaceRef.current;
+    if (!showsRenderedMarkdown || !markdownTocOpen || !surface) return;
+    setActiveHeadingKey(resolveActiveHeadingInContainer(surface, markdownHeadings));
+  };
+  const scheduleActiveHeadingSync = () => {
+    if (!showsRenderedMarkdown || !markdownTocOpen) return;
+    if (ignoreNextTocSyncRef.current) {
+      ignoreNextTocSyncRef.current = false;
+      return;
+    }
+    const view = markdownScrollSurfaceRef.current?.ownerDocument.defaultView;
+    if (!view || tocSyncFrameRef.current !== null) return;
+    tocSyncFrameRef.current = view.requestAnimationFrame(() => {
+      tocSyncFrameRef.current = null;
+      syncActiveHeading();
+    });
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs active TOC heading from rendered attachment headings when the TOC opens or content changes
+  useEffect(() => {
+    if (!showsRenderedMarkdown || !markdownTocOpen || !markdownScrollSurface) return;
+    const view = markdownScrollSurface.ownerDocument.defaultView;
+    const frame =
+      view?.requestAnimationFrame(() => {
+        setActiveHeadingKey(
+          resolveActiveHeadingInContainer(markdownScrollSurface, markdownHeadings),
+        );
+      }) ?? null;
+    return () => {
+      if (frame !== null) view?.cancelAnimationFrame(frame);
+      if (tocSyncFrameRef.current !== null) {
+        view?.cancelAnimationFrame(tocSyncFrameRef.current);
+        tocSyncFrameRef.current = null;
+      }
+    };
+  }, [showsRenderedMarkdown, markdownTocOpen, markdownScrollSurface, markdownHeadings]);
+  const handleSelectMarkdownHeading = (heading: MarkdownHeading) => {
+    setActiveHeadingKey(heading.key);
+    ignoreNextTocSyncRef.current = true;
+    const row = markdownScrollSurfaceRef.current?.querySelector<HTMLElement>(
+      '[data-markdown-find-row="0"]',
+    );
+    if (!row) return;
+    const target = findRenderedHeadingElement(row, heading);
+    target?.scrollIntoView({ block: "start" });
+  };
   const showsRawText =
     failure === null &&
     needsText &&
@@ -470,21 +540,38 @@ export function AttachmentFilePreview(props: {
         <MermaidFilePreview text={content.text} />
       </Suspense>
     ) : kind === "markdown" && rendered ? (
-      <RenderedMarkdownFind fileKey={url} content={content.text} rowCount={1}>
-        <ScrollArea
-          className="min-h-0 flex-1"
-          aria-keyshortcuts="Space Shift+Space"
-          onKeyDown={selectRenderedContentOnSelectAll}
-        >
-          <div data-markdown-find-row={0}>
-            <ChatMarkdown
-              text={maskMarkdownFrontmatter(content.text)}
-              cwd={undefined}
-              className="mx-auto max-w-4xl px-6 py-5"
-            />
-          </div>
-        </ScrollArea>
-      </RenderedMarkdownFind>
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <RenderedMarkdownFind fileKey={url} content={content.text} rowCount={1}>
+            <ScrollArea
+              ref={(node) => {
+                markdownScrollSurfaceRef.current = node;
+                setMarkdownScrollSurface(node);
+              }}
+              className="min-h-0 flex-1"
+              aria-keyshortcuts="Space Shift+Space"
+              onScrollCapture={scheduleActiveHeadingSync}
+              onKeyDown={selectRenderedContentOnSelectAll}
+            >
+              <div data-markdown-find-row={0}>
+                <ChatMarkdown
+                  text={maskMarkdownFrontmatter(content.text)}
+                  cwd={undefined}
+                  className="mx-auto max-w-4xl px-6 py-5"
+                />
+              </div>
+            </ScrollArea>
+          </RenderedMarkdownFind>
+        </div>
+        {markdownTocOpen ? (
+          <MarkdownTocPane
+            headings={markdownHeadings}
+            activeKey={activeHeadingKey}
+            onSelectHeading={handleSelectMarkdownHeading}
+            onClose={() => setMarkdownTocOpen(false)}
+          />
+        ) : null}
+      </div>
     ) : (
       <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />
     )
@@ -615,6 +702,15 @@ export function AttachmentFilePreview(props: {
           onPress={() => setWordWrapOverride(!wordWrap)}
         >
           <WrapTextIcon className="size-3.5" />
+        </FileSurfaceAction>
+      ) : null}
+      {showsRenderedMarkdown ? (
+        <FileSurfaceAction
+          label={markdownTocOpen ? gt`Hide table of contents` : gt`Show table of contents`}
+          pressed={markdownTocOpen}
+          onPress={() => setMarkdownTocOpen((current) => !current)}
+        >
+          <ListTreeIcon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}
       {renderedMode ? (

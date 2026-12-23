@@ -6,6 +6,7 @@ import {
   CheckIcon,
   Code2Icon,
   EyeIcon,
+  ListTreeIcon,
   QuoteIcon,
   Table2Icon,
 } from "lucide-react";
@@ -1477,6 +1478,8 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
+  tocOpen,
+  onCloseToc,
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
@@ -1490,6 +1493,8 @@ function RenderedMarkdownSurface({
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  tocOpen: boolean;
+  onCloseToc: () => void;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1513,6 +1518,8 @@ function RenderedMarkdownSurface({
       threadRef={threadRef}
       workspaceMutationId={workspaceMutationId}
       onTaskListChange={onTaskListChange}
+      tocOpen={tocOpen}
+      onCloseToc={onCloseToc}
     />
   );
 }
@@ -1673,6 +1680,7 @@ function FilePreviewPanelContent({
   // Everything preview-related keys off previewPath; a folder has no preview.
   const previewPath = isFolder ? null : relativePath;
   const [explorerOpen, setExplorerOpen] = useState(() => !dialog && initialExplorerOpen());
+  const [markdownTocOpen, setMarkdownTocOpen] = useState(false);
   const [documentActionsSlot, setDocumentActionsSlot] = useState<HTMLElement | null>(null);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
@@ -2028,6 +2036,15 @@ function FilePreviewPanelContent({
               <WrapTextIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
+          {isMarkdown && renderMarkdown && previewPath !== null && file.data !== null ? (
+            <FileSurfaceAction
+              label={markdownTocOpen ? gt`Hide table of contents` : gt`Show table of contents`}
+              pressed={markdownTocOpen}
+              onPress={() => setMarkdownTocOpen((current) => !current)}
+            >
+              <ListTreeIcon className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
           {canToggleRendered && renderedMode ? (
             <FileSurfaceAction
               label={renderedToggleLabel(renderedMode, rendered, m)}
@@ -2292,6 +2309,8 @@ function FilePreviewPanelContent({
               revealRequestId={revealRequestId}
               wordWrap={wordWrap}
               onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+              tocOpen={markdownTocOpen}
+              onCloseToc={() => setMarkdownTocOpen(false)}
             />
           ) : relativePath &&
             absolutePath &&
@@ -2366,6 +2385,8 @@ function FilePreviewPanelContent({
                   file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                 }
                 onPendingChange={handlePendingChange}
+                tocOpen={markdownTocOpen}
+                onCloseToc={() => setMarkdownTocOpen(false)}
               />
             ) : tableDelimiter && renderTable ? (
               <DelimitedTablePreview
@@ -2573,6 +2594,8 @@ export function WorkspaceLargeTextPreview(props: {
   revealRequestId: number;
   wordWrap: boolean;
   onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
+  tocOpen?: boolean;
+  onCloseToc?: (() => void) | undefined;
 }) {
   const m = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
@@ -2653,6 +2676,8 @@ export function WorkspaceLargeTextPreview(props: {
       revealRequestId={props.revealRequestId}
       wordWrap={props.wordWrap}
       {...(props.onQuoteSelection ? { onQuoteSelection: props.onQuoteSelection } : {})}
+      {...(props.tocOpen !== undefined ? { tocOpen: props.tocOpen } : {})}
+      onCloseToc={props.onCloseToc}
     />
   );
 }

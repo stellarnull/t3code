@@ -23,6 +23,11 @@ import {
   resolveMarkdownFileLinkMeta,
 } from "~/markdown-links";
 import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
+import {
+  findRenderedHeadingElement,
+  MarkdownTocPane,
+  resolveActiveHeadingInContainer,
+} from "./MarkdownTocPane";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
@@ -46,6 +51,9 @@ import {
   type MarkdownFootnotesSection,
   prepareMarkdownChunk,
 } from "@t3tools/shared/markdownChunks";
+import { extractMarkdownHeadings, type MarkdownHeading } from "@t3tools/shared/markdownHeadings";
+
+const EMPTY_HEADINGS: ReadonlyArray<MarkdownHeading> = [];
 
 const ESTIMATED_LINE_PX = 24;
 const FOOTNOTE_TARGET_ID = /^fn-\d+$/;
@@ -454,6 +462,8 @@ export function ChunkedMarkdown(props: {
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
+  readonly tocOpen?: boolean;
+  readonly onCloseToc?: (() => void) | undefined;
 }) {
   const { chunks, onTaskListChange } = props;
   const items: ChunkItem[] = [];
@@ -473,6 +483,76 @@ export function ChunkedMarkdown(props: {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const selectedRows = useSelectedRowIndices(container);
   const listRef = useRef<LegendListRef | null>(null);
+  const tocOpen = props.tocOpen === true;
+  const headings = tocOpen ? extractMarkdownHeadings(chunks) : EMPTY_HEADINGS;
+  const [activeHeadingKey, setActiveHeadingKey] = useState<string | null>(null);
+  const ignoreNextTocSyncRef = useRef(false);
+  const tocSyncFrameRef = useRef<number | null>(null);
+  const tocJumpFrameRef = useRef<number | null>(null);
+  const syncActiveHeading = () => {
+    const node = containerRef.current;
+    if (!tocOpen || !node) return;
+    setActiveHeadingKey(resolveActiveHeadingInContainer(node, headings));
+  };
+  const scheduleActiveHeadingSync = () => {
+    if (!tocOpen) return;
+    if (ignoreNextTocSyncRef.current) {
+      ignoreNextTocSyncRef.current = false;
+      return;
+    }
+    const view = containerRef.current?.ownerDocument.defaultView;
+    if (!view || tocSyncFrameRef.current !== null) return;
+    tocSyncFrameRef.current = view.requestAnimationFrame(() => {
+      tocSyncFrameRef.current = null;
+      syncActiveHeading();
+    });
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- computes the active TOC heading from rendered DOM positions when the TOC opens or chunks change
+  useEffect(() => {
+    if (!tocOpen || !container) return;
+    const view = container.ownerDocument.defaultView;
+    const frame =
+      view?.requestAnimationFrame(() => {
+        setActiveHeadingKey(resolveActiveHeadingInContainer(container, headings));
+      }) ?? null;
+    return () => {
+      if (frame !== null) view?.cancelAnimationFrame(frame);
+      if (tocSyncFrameRef.current !== null) {
+        view?.cancelAnimationFrame(tocSyncFrameRef.current);
+        tocSyncFrameRef.current = null;
+      }
+      if (tocJumpFrameRef.current !== null) {
+        view?.cancelAnimationFrame(tocJumpFrameRef.current);
+        tocJumpFrameRef.current = null;
+      }
+    };
+  }, [tocOpen, container, headings]);
+  const handleSelectHeading = (heading: MarkdownHeading) => {
+    setActiveHeadingKey(heading.key);
+    ignoreNextTocSyncRef.current = true;
+    const scrollMounted = (): boolean => {
+      const row = containerRef.current?.querySelector<HTMLElement>(
+        `[data-markdown-find-row="${heading.chunkIndex}"]`,
+      );
+      if (!row) return false;
+      const target = findRenderedHeadingElement(row, heading) ?? row;
+      target.scrollIntoView({ block: "start" });
+      return true;
+    };
+    if (scrollMounted()) return;
+    void listRef.current
+      ?.scrollToIndex({ index: heading.chunkIndex, viewPosition: 0, animated: false })
+      .then(() => {
+        if (scrollMounted()) return;
+        const view = containerRef.current?.ownerDocument.defaultView;
+        if (!view) return;
+        if (tocJumpFrameRef.current !== null) view.cancelAnimationFrame(tocJumpFrameRef.current);
+        tocJumpFrameRef.current = view.requestAnimationFrame(() => {
+          tocJumpFrameRef.current = null;
+          scrollMounted();
+        });
+      });
+  };
   const math = useClientSettings((settings) => settings.mathRenderingEnabled);
   const configAtom = serverEnvironment.configValueAtom(props.threadRef.environmentId);
   const homeDirectory = useAtomValue(configAtom, (config) => config?.homeDirectory);
@@ -661,11 +741,13 @@ export function ChunkedMarkdown(props: {
         })}
         onScroll={() => {
           const list = listRef.current?.getState();
-          if (!list) return;
-          savedPositions.set(positionKey, {
-            index: list.start,
-            viewOffset: list.positionAtIndex(list.start) - list.scroll,
-          });
+          if (list) {
+            savedPositions.set(positionKey, {
+              index: list.start,
+              viewOffset: list.positionAtIndex(list.start) - list.scroll,
+            });
+          }
+          scheduleActiveHeadingSync();
         }}
         extraData={extraData}
         {...(selectedRows && { alwaysRender: { indices: selectedRows } })}
@@ -750,17 +832,30 @@ export function ChunkedMarkdown(props: {
   );
 
   return (
-    <RenderedMarkdownFind
-      fileKey={positionKey}
-      content={chunks}
-      rowCount={items.length}
-      rowText={findText}
-      loading={props.loading === true}
-      showRow={(row) =>
-        listRef.current?.scrollToIndex({ index: row, viewPosition: 0, animated: false })
-      }
-    >
-      {list}
-    </RenderedMarkdownFind>
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <RenderedMarkdownFind
+          fileKey={positionKey}
+          content={chunks}
+          rowCount={items.length}
+          rowText={findText}
+          loading={props.loading === true}
+          showRow={(row) =>
+            listRef.current?.scrollToIndex({ index: row, viewPosition: 0, animated: false })
+          }
+        >
+          {list}
+        </RenderedMarkdownFind>
+      </div>
+      {tocOpen ? (
+        <MarkdownTocPane
+          headings={headings}
+          activeKey={activeHeadingKey}
+          loading={props.loading === true}
+          onSelectHeading={handleSelectHeading}
+          onClose={props.onCloseToc}
+        />
+      ) : null}
+    </div>
   );
 }
