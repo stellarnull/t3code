@@ -6341,6 +6341,7 @@
   "12790608da25e101": [["count", "plural", { "one": [["formatted"], " ligne"], "other": [["formatted"], " lignes"] }]],
   "b75105bef8f564a4": "Affichage des 1 024 premières colonnes. Source et Enregistrer conservent toutes les colonnes.",
   "2a6e1b1f209c3888": "Ce fichier est vide.",
+  "c86d29e7b1added8": "Markdown preview font size",
   "b825dfe132b2b0c3": "Table of contents",
   "003a7d41acb6ca47": "Resize table of contents",
   "e28b6e260d9b5de2": "Table of contents",

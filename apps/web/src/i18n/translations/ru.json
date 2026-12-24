@@ -6741,6 +6741,7 @@
   "12790608da25e101": [["count", "plural", { "few": [["formatted"], " строки"], "many": [["formatted"], " строк"], "one": [["formatted"], " строка"], "other": [["formatted"], " строки"] }]],
   "b75105bef8f564a4": "Показаны первые 1 024 столбца. «Исходник» и «Сохранить» сохраняют все столбцы.",
   "2a6e1b1f209c3888": "Этот файл пуст.",
+  "c86d29e7b1added8": "Markdown preview font size",
   "b825dfe132b2b0c3": "Table of contents",
   "003a7d41acb6ca47": "Resize table of contents",
   "e28b6e260d9b5de2": "Table of contents",

@@ -6492,6 +6492,7 @@
   "12790608da25e101": [["count", "plural", { "one": [["formatted"], " Zeile"], "other": [["formatted"], " Zeilen"] }]],
   "b75105bef8f564a4": "Die ersten 1.024 Spalten werden angezeigt. Quelltext und Speichern behalten alle Spalten.",
   "2a6e1b1f209c3888": "Diese Datei ist leer.",
+  "c86d29e7b1added8": "Markdown preview font size",
   "b825dfe132b2b0c3": "Table of contents",
   "003a7d41acb6ca47": "Resize table of contents",
   "e28b6e260d9b5de2": "Table of contents",

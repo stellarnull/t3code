@@ -62,6 +62,12 @@ import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame } from "./BrowserDocumentFrame";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import {
+  DEFAULT_MARKDOWN_PREVIEW_FONT_SCALE,
+  MarkdownFontScaleControl,
+  markdownPreviewScaleStyle,
+  useMarkdownPreviewFontScale,
+} from "./MarkdownFontScaleControl";
+import {
   FILE_SURFACE_SUBHEADER_CLASS,
   FileSurfaceAction,
   FileSurfaceFailure,
@@ -397,6 +403,7 @@ export function AttachmentFilePreview(props: {
   const visibleContent = needsText ? content : null;
   const showsRenderedMarkdown =
     failure === null && kind === "markdown" && rendered && visibleContent !== null;
+  const { scale: markdownFontScale } = useMarkdownPreviewFontScale();
   const markdownHeadings =
     showsRenderedMarkdown && markdownTocOpen
       ? extractSingleMarkdownHeadings(visibleContent.text)
@@ -553,7 +560,14 @@ export function AttachmentFilePreview(props: {
               onScrollCapture={scheduleActiveHeadingSync}
               onKeyDown={selectRenderedContentOnSelectAll}
             >
-              <div data-markdown-find-row={0}>
+              <div
+                data-markdown-find-row={0}
+                data-markdown-preview-surface=""
+                data-markdown-preview-scaled={
+                  markdownFontScale !== DEFAULT_MARKDOWN_PREVIEW_FONT_SCALE ? "" : undefined
+                }
+                style={markdownPreviewScaleStyle(markdownFontScale)}
+              >
                 <ChatMarkdown
                   text={maskMarkdownFrontmatter(content.text)}
                   cwd={undefined}
@@ -705,13 +719,16 @@ export function AttachmentFilePreview(props: {
         </FileSurfaceAction>
       ) : null}
       {showsRenderedMarkdown ? (
-        <FileSurfaceAction
-          label={markdownTocOpen ? gt`Hide table of contents` : gt`Show table of contents`}
-          pressed={markdownTocOpen}
-          onPress={() => setMarkdownTocOpen((current) => !current)}
-        >
-          <ListTreeIcon className="size-3.5" />
-        </FileSurfaceAction>
+        <>
+          <MarkdownFontScaleControl />
+          <FileSurfaceAction
+            label={markdownTocOpen ? gt`Hide table of contents` : gt`Show table of contents`}
+            pressed={markdownTocOpen}
+            onPress={() => setMarkdownTocOpen((current) => !current)}
+          >
+            <ListTreeIcon className="size-3.5" />
+          </FileSurfaceAction>
+        </>
       ) : null}
       {renderedMode ? (
         <FileSurfaceAction

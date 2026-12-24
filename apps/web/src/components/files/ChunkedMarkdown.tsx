@@ -24,6 +24,11 @@ import {
 } from "~/markdown-links";
 import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
 import {
+  DEFAULT_MARKDOWN_PREVIEW_FONT_SCALE,
+  markdownPreviewScaleStyle,
+  useMarkdownPreviewFontScale,
+} from "./MarkdownFontScaleControl";
+import {
   findRenderedHeadingElement,
   MarkdownTocPane,
   resolveActiveHeadingInContainer,
@@ -483,6 +488,7 @@ export function ChunkedMarkdown(props: {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const selectedRows = useSelectedRowIndices(container);
   const listRef = useRef<LegendListRef | null>(null);
+  const { scale: fontScale } = useMarkdownPreviewFontScale();
   const tocOpen = props.tocOpen === true;
   const headings = tocOpen ? extractMarkdownHeadings(chunks) : EMPTY_HEADINGS;
   const [activeHeadingKey, setActiveHeadingKey] = useState<string | null>(null);
@@ -724,6 +730,11 @@ export function ChunkedMarkdown(props: {
         ownerDocument.addEventListener("copy", copyWholeFile);
         return () => ownerDocument.removeEventListener("copy", copyWholeFile);
       }}
+      data-markdown-preview-surface=""
+      data-markdown-preview-scaled={
+        fontScale !== DEFAULT_MARKDOWN_PREVIEW_FONT_SCALE ? "" : undefined
+      }
+      style={markdownPreviewScaleStyle(fontScale)}
       className="flex min-h-0 flex-1 flex-col"
       onClickCapture={handleFragmentClickCapture}
       onKeyDown={selectRenderedContentOnSelectAll}
@@ -752,7 +763,9 @@ export function ChunkedMarkdown(props: {
         extraData={extraData}
         {...(selectedRows && { alwaysRender: { indices: selectedRows } })}
         keyExtractor={(item) => (item.kind === "footnotes" ? "footnotes" : String(item.index))}
-        estimatedItemSize={(lines / Math.max(items.length, 1)) * ESTIMATED_LINE_PX}
+        estimatedItemSize={
+          (lines / Math.max(items.length, 1)) * ESTIMATED_LINE_PX * (fontScale / 100)
+        }
         drawDistance={800}
         recycleItems={false}
         // Keyboard scrolling only moves the focused element, and clicks keep Select All inside
@@ -793,7 +806,10 @@ export function ChunkedMarkdown(props: {
             return (
               <div className="pb-5" data-markdown-find-row={item.index}>
                 {/* One block this long (a huge fence or HTML block) is too slow to parse. */}
-                <pre className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre">
+                <pre
+                  data-markdown-preview-large-pre=""
+                  className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre"
+                >
                   {item.chunk.text}
                 </pre>
               </div>

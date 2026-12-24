@@ -1570,4 +1570,68 @@ describe("rendered Markdown table of contents", () => {
       expect(screen.container.querySelector("[data-markdown-toc-pane]")).toBeNull();
     });
   });
+
+  it("scales rendered markdown preview font size independently, persists it, and resets to 100%", async () => {
+    using _settings = setup();
+    localStorage.removeItem("t3code.markdownPreviewFontScale");
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = {
+      [Symbol.dispose]: () => {
+        localStorage.removeItem("t3code.markdownPreviewFontScale");
+        style.remove();
+      },
+    };
+
+    await using screen = await render(
+      <div className="flex h-[520px] w-[920px] flex-col">
+        {markdownPreview(false, "# Heading\n\nBody copy paragraph.", "font-scale.md")}
+      </div>,
+    );
+
+    const heading = await vi.waitFor(() => {
+      const el = screen.container.querySelector<HTMLElement>("h1");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const paragraph = screen.container.querySelector<HTMLElement>(".chat-markdown p")!;
+    const baseHeadingPx = Number.parseFloat(getComputedStyle(heading).fontSize);
+    const baseBodyPx = Number.parseFloat(getComputedStyle(paragraph).fontSize);
+
+    const increaseButton = screen.getByRole("button", { name: "Increase reading size" });
+    const decreaseButton = screen.getByRole("button", { name: "Decrease reading size" });
+    const resetButton = screen.getByRole("button", { name: "Reset reading size" });
+
+    await expect.element(resetButton).toHaveTextContent("100%");
+    await expect.element(resetButton).toBeDisabled();
+
+    await userEvent.click(increaseButton);
+    await userEvent.click(increaseButton);
+
+    await vi.waitFor(() => {
+      expect(resetButton.element().textContent).toBe("110%");
+      expect(localStorage.getItem("t3code.markdownPreviewFontScale")).toBe("110");
+      expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThan(
+        baseHeadingPx * 1.08,
+      );
+      expect(Number.parseFloat(getComputedStyle(paragraph).fontSize)).toBeGreaterThan(
+        baseBodyPx * 1.08,
+      );
+    });
+
+    await userEvent.click(decreaseButton);
+    await vi.waitFor(() => {
+      expect(resetButton.element().textContent).toBe("105%");
+      expect(localStorage.getItem("t3code.markdownPreviewFontScale")).toBe("105");
+    });
+
+    await userEvent.click(resetButton);
+    await vi.waitFor(() => {
+      expect(resetButton.element().textContent).toBe("100%");
+      expect(localStorage.getItem("t3code.markdownPreviewFontScale")).toBe("100");
+      expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBeCloseTo(baseHeadingPx, 1);
+      expect(Number.parseFloat(getComputedStyle(paragraph).fontSize)).toBeCloseTo(baseBodyPx, 1);
+    });
+  });
 });

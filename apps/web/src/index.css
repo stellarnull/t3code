@@ -2538,6 +2538,55 @@ code {
   color: var(--contrast-foreground) !important;
 }
 
+/* Independent reading-size scaling for rendered Markdown file previews. */
+[data-markdown-preview-surface][data-markdown-preview-scaled] .chat-markdown {
+  font-size: calc(var(--text-sm, 0.875rem) * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled] .chat-markdown h1 {
+  font-size: calc(1.25rem * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled] .chat-markdown h2 {
+  font-size: calc(1.125rem * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled] .chat-markdown h3 {
+  font-size: calc(1rem * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled] .chat-markdown :is(h4, h5, h6) {
+  font-size: calc(0.875rem * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled]
+  .chat-markdown
+  section[data-footnotes] {
+  font-size: calc(0.75rem * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled]
+  .chat-markdown
+  :is(a[data-footnote-ref], a[data-footnote-backref]) {
+  font-size: calc(0.6875rem * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled]
+  .chat-markdown
+  .chat-markdown-shiki
+  :is(.shiki, .diffs),
+[data-markdown-preview-surface][data-markdown-preview-scaled]
+  .chat-markdown
+  .chat-markdown-codeblock
+  pre,
+[data-markdown-preview-surface][data-markdown-preview-scaled] .chat-markdown pre code {
+  font-size: calc(var(--font-size-code, 0.8125rem) * var(--markdown-preview-scale, 1));
+}
+
+[data-markdown-preview-surface][data-markdown-preview-scaled] [data-markdown-preview-large-pre] {
+  font-size: calc(0.75rem * var(--markdown-preview-scale, 1));
+}
+
 /* Paragraphs and code blocks arrive in chunks while a response streams. Fade
    each new block in so the chunk does not pop. @starting-style only applies
    when an element is first inserted, and ChatMarkdown leaves data-streaming off

@@ -6845,6 +6845,7 @@
   "12790608da25e101": [["count", "plural", { "few": [["formatted"], " linie"], "many": [["formatted"], " linii"], "one": [["formatted"], " linia"], "other": [["formatted"], " linii"] }]],
   "b75105bef8f564a4": "Wyświetlanie pierwszych 1024 kolumn. Opcje Źródło i Zapisz zachowują każdą kolumnę.",
   "2a6e1b1f209c3888": "Ten plik jest pusty.",
+  "c86d29e7b1added8": "Markdown preview font size",
   "b825dfe132b2b0c3": "Table of contents",
   "003a7d41acb6ca47": "Resize table of contents",
   "e28b6e260d9b5de2": "Table of contents",

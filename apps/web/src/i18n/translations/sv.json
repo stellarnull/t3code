@@ -6055,6 +6055,7 @@
   "12790608da25e101": [["count", "plural", { "one": [["formatted"], " rad"], "other": [["formatted"], " rader"] }]],
   "b75105bef8f564a4": "Visar de första 1 024 kolumnerna. Källa och Spara behåller alla kolumner.",
   "2a6e1b1f209c3888": "Den här filen är tom.",
+  "c86d29e7b1added8": "Markdown preview font size",
   "b825dfe132b2b0c3": "Table of contents",
   "003a7d41acb6ca47": "Resize table of contents",
   "e28b6e260d9b5de2": "Table of contents",

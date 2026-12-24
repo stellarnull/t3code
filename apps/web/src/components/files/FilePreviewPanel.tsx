@@ -54,6 +54,7 @@ import {
 } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
+import { MarkdownFontScaleControl } from "./MarkdownFontScaleControl";
 import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {
@@ -2037,13 +2038,16 @@ function FilePreviewPanelContent({
             </FileSurfaceAction>
           ) : null}
           {isMarkdown && renderMarkdown && previewPath !== null && file.data !== null ? (
-            <FileSurfaceAction
-              label={markdownTocOpen ? gt`Hide table of contents` : gt`Show table of contents`}
-              pressed={markdownTocOpen}
-              onPress={() => setMarkdownTocOpen((current) => !current)}
-            >
-              <ListTreeIcon className="size-3.5" />
-            </FileSurfaceAction>
+            <>
+              <MarkdownFontScaleControl />
+              <FileSurfaceAction
+                label={markdownTocOpen ? gt`Hide table of contents` : gt`Show table of contents`}
+                pressed={markdownTocOpen}
+                onPress={() => setMarkdownTocOpen((current) => !current)}
+              >
+                <ListTreeIcon className="size-3.5" />
+              </FileSurfaceAction>
+            </>
           ) : null}
           {canToggleRendered && renderedMode ? (
             <FileSurfaceAction
