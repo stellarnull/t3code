@@ -1752,4 +1752,109 @@ describe("rendered Markdown table of contents", () => {
       expect(Math.abs(deltaAfterClose!)).toBeLessThanOrEqual(4);
     });
   });
+
+  it("keeps a sticky horizontal scrollbar reachable while reading a tall, wide markdown table", async () => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+
+    const columns = Array.from({ length: 10 }, (_, index) => `Column_${index + 1}_WideHeader`);
+    const headerRow = `| ${columns.join(" | ")} |`;
+    const dividerRow = `| ${columns.map(() => "---").join(" | ")} |`;
+    const bodyRows = Array.from(
+      { length: 45 },
+      (_, row) =>
+        `| ${columns.map((_, col) => `Row_${row + 1}_Col_${col + 1}_LongCellPayloadValue`).join(" | ")} |`,
+    );
+    const markdown = ["# Wide Tall Table", "", headerRow, dividerRow, ...bodyRows].join("\n");
+
+    await using screen = await render(
+      <div className="flex h-[460px] w-[720px] flex-col">
+        {markdownPreview(false, markdown, "wide-tall-table.md")}
+      </div>,
+    );
+
+    const previewScroll = await vi.waitFor(() => {
+      const el = screen.container.querySelector<HTMLElement>("[data-file-content-focus]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    const { stickyBar, thumb, tableViewport, table } = await vi.waitFor(() => {
+      const bar = screen.container.querySelector<HTMLElement>(
+        "[data-markdown-table-sticky-scrollbar]",
+      );
+      const barThumb = screen.container.querySelector<HTMLElement>(
+        "[data-markdown-table-sticky-thumb]",
+      );
+      const viewport = screen.container.querySelector<HTMLElement>(
+        '.chat-markdown-table-container [data-slot="scroll-area-viewport"]',
+      );
+      const tbl = screen.container.querySelector<HTMLElement>(
+        ".chat-markdown-table-container table",
+      );
+      expect(bar).not.toBeNull();
+      expect(barThumb).not.toBeNull();
+      expect(viewport).not.toBeNull();
+      expect(tbl).not.toBeNull();
+      expect(viewport!.scrollWidth).toBeGreaterThan(viewport!.clientWidth + 200);
+      expect(tbl!.getBoundingClientRect().bottom).toBeGreaterThan(
+        previewScroll.getBoundingClientRect().bottom + 300,
+      );
+      return { stickyBar: bar!, thumb: barThumb!, tableViewport: viewport!, table: tbl! };
+    });
+
+    // At the top of the table (bottom of table is far below viewport), the sticky bar stays visible.
+    const previewRect = previewScroll.getBoundingClientRect();
+    const barRectAtTop = stickyBar.getBoundingClientRect();
+    expect(barRectAtTop.bottom).toBeLessThanOrEqual(previewRect.bottom + 2);
+    expect(barRectAtTop.top).toBeGreaterThanOrEqual(previewRect.top);
+    expect(table.getBoundingClientRect().bottom).toBeGreaterThan(previewRect.bottom + 200);
+
+    // Dragging the sticky thumb scrolls the table horizontally without scrolling to the table bottom.
+    const thumbRect = thumb.getBoundingClientRect();
+    const rail = thumb.parentElement!;
+    rail.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: thumbRect.left + thumbRect.width / 2,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    rail.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        button: 0,
+        clientX: thumbRect.left + thumbRect.width / 2 + 160,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    rail.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        clientX: thumbRect.left + thumbRect.width / 2 + 160,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(tableViewport.scrollLeft).toBeGreaterThan(150);
+    });
+
+    // Scrolling partway down the tall table keeps the sticky bar pinned inside the viewport.
+    previewScroll.scrollTop = 400;
+    previewScroll.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => {
+      const barRectMid = stickyBar.getBoundingClientRect();
+      expect(barRectMid.bottom).toBeLessThanOrEqual(previewRect.bottom + 2);
+      expect(barRectMid.top).toBeGreaterThanOrEqual(previewRect.top);
+    });
+  });
 });

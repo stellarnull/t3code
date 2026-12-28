@@ -2667,13 +2667,25 @@ code {
   max-width: none;
 }
 
-/* Keep overflow discoverable when the edge fade falls between columns. */
+/* Replace the bottom-only ScrollArea horizontal bar with MarkdownTable's sticky horizontal bar
+   so tall, wide tables can be scrolled horizontally without scrolling to the bottom first. */
 .chat-markdown
   .chat-markdown-table-container
   [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
-  opacity: 1;
+  display: none;
+}
+
+.chat-markdown .chat-markdown-table-container [data-markdown-table-sticky-scrollbar] {
   --app-scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
   --app-scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+}
+
+.chat-markdown .chat-markdown-table-container [data-markdown-table-sticky-thumb] {
+  background-color: var(--app-scrollbar-thumb);
+}
+
+.chat-markdown .chat-markdown-table-container [data-markdown-table-sticky-thumb]:hover {
+  background-color: var(--app-scrollbar-thumb-hover);
 }
 
 :root {
