@@ -80,6 +80,7 @@ import {
   MarkdownTocPane,
   resolveActiveHeadingInContainer,
 } from "./MarkdownTocPane";
+import { usePreserveMarkdownTopLine } from "./markdownScrollAnchor";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 
 const EMPTY_MARKDOWN_HEADINGS: ReadonlyArray<MarkdownHeading> = [];
@@ -404,6 +405,13 @@ export function AttachmentFilePreview(props: {
   const showsRenderedMarkdown =
     failure === null && kind === "markdown" && rendered && visibleContent !== null;
   const { scale: markdownFontScale } = useMarkdownPreviewFontScale();
+  const markdownViewport =
+    markdownScrollSurface?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null;
+  const markdownScrollAnchor = usePreserveMarkdownTopLine({
+    scrollElement: showsRenderedMarkdown ? markdownViewport : null,
+    resetKey: url ?? props.name,
+    layoutTrigger: `${markdownTocOpen ? "1" : "0"}:${markdownFontScale}`,
+  });
   const markdownHeadings =
     showsRenderedMarkdown && markdownTocOpen
       ? extractSingleMarkdownHeadings(visibleContent.text)
@@ -445,6 +453,7 @@ export function AttachmentFilePreview(props: {
     };
   }, [showsRenderedMarkdown, markdownTocOpen, markdownScrollSurface, markdownHeadings]);
   const handleSelectMarkdownHeading = (heading: MarkdownHeading) => {
+    markdownScrollAnchor.cancelRestore();
     setActiveHeadingKey(heading.key);
     ignoreNextTocSyncRef.current = true;
     const row = markdownScrollSurfaceRef.current?.querySelector<HTMLElement>(
@@ -453,6 +462,7 @@ export function AttachmentFilePreview(props: {
     if (!row) return;
     const target = findRenderedHeadingElement(row, heading);
     target?.scrollIntoView({ block: "start" });
+    markdownScrollAnchor.scheduleCapture();
   };
   const showsRawText =
     failure === null &&

@@ -210,6 +210,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
 import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
+import { captureMarkdownTopAnchor, measureAnchorScrollDelta } from "./markdownScrollAnchor";
 import FilePreviewPanel from "./FilePreviewPanel";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
@@ -1632,6 +1633,123 @@ describe("rendered Markdown table of contents", () => {
       expect(localStorage.getItem("t3code.markdownPreviewFontScale")).toBe("100");
       expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBeCloseTo(baseHeadingPx, 1);
       expect(Number.parseFloat(getComputedStyle(paragraph).fontSize)).toBeCloseTo(baseBodyPx, 1);
+    });
+  });
+
+  it("keeps the first visible line pinned when opening, resizing, and closing the TOC", async () => {
+    using _settings = setup();
+    localStorage.removeItem("t3code.markdownTocWidth");
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = {
+      [Symbol.dispose]: () => {
+        localStorage.removeItem("t3code.markdownTocWidth");
+        style.remove();
+      },
+    };
+
+    const longParagraph = (index: number) =>
+      `Section ${index} narrative: ` +
+      Array.from(
+        { length: 22 },
+        (_, word) => `token_${index}_${word}_wrapping_text_for_reflow_stability`,
+      ).join(" ");
+
+    const markdown = [
+      "# Top Title",
+      ...Array.from(
+        { length: 14 },
+        (_, index) => `## Chapter ${index + 1}\n\n${longParagraph(index + 1)}`,
+      ),
+    ].join("\n\n");
+
+    await using screen = await render(
+      <div className="flex h-[480px] w-[900px] flex-col">
+        {markdownPreview(false, markdown, "anchor-stability.md")}
+      </div>,
+    );
+
+    const scrollEl = await vi.waitFor(() => {
+      const el = screen.container.querySelector<HTMLElement>("[data-file-content-focus]");
+      expect(el).not.toBeNull();
+      expect(el!.scrollHeight).toBeGreaterThan(el!.clientHeight + 600);
+      return el!;
+    });
+
+    scrollEl.scrollTop = 760;
+    scrollEl.dispatchEvent(new Event("scroll"));
+
+    const anchorBefore = await vi.waitFor(() => {
+      const captured = captureMarkdownTopAnchor(scrollEl);
+      expect(captured).not.toBeNull();
+      expect(captured!.kind).toBe("text");
+      return captured!;
+    });
+
+    const widthBeforeOpen = Math.round(scrollEl.getBoundingClientRect().width);
+    await userEvent.click(screen.getByRole("button", { name: "Show table of contents" }));
+    await vi.waitFor(() => {
+      expect(screen.container.querySelector("[data-markdown-toc-pane]")).not.toBeNull();
+      expect(Math.round(scrollEl.getBoundingClientRect().width)).toBeLessThan(
+        widthBeforeOpen - 100,
+      );
+      const deltaAfterOpen = measureAnchorScrollDelta(scrollEl, anchorBefore);
+      expect(deltaAfterOpen).not.toBeNull();
+      expect(Math.abs(deltaAfterOpen!)).toBeLessThanOrEqual(4);
+    });
+
+    const widthBeforeResize = Math.round(scrollEl.getBoundingClientRect().width);
+    const handle = screen
+      .getByRole("separator", { name: "Resize table of contents" })
+      .element() as HTMLElement;
+    const handleRect = handle.getBoundingClientRect();
+    handle.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: handleRect.left,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    handle.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        button: 0,
+        clientX: handleRect.left - 110,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    handle.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        clientX: handleRect.left - 110,
+        pointerId: 1,
+        pointerType: "mouse",
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(Math.round(scrollEl.getBoundingClientRect().width)).toBeLessThan(
+        widthBeforeResize - 80,
+      );
+      const deltaAfterResize = measureAnchorScrollDelta(scrollEl, anchorBefore);
+      expect(deltaAfterResize).not.toBeNull();
+      expect(Math.abs(deltaAfterResize!)).toBeLessThanOrEqual(4);
+    });
+
+    const hideButtons = screen.getByRole("button", { name: "Hide table of contents" }).all();
+    await userEvent.click(hideButtons[0]!);
+    await vi.waitFor(() => {
+      expect(screen.container.querySelector("[data-markdown-toc-pane]")).toBeNull();
+      expect(Math.round(scrollEl.getBoundingClientRect().width)).toBeGreaterThanOrEqual(
+        widthBeforeOpen - 2,
+      );
+      const deltaAfterClose = measureAnchorScrollDelta(scrollEl, anchorBefore);
+      expect(deltaAfterClose).not.toBeNull();
+      expect(Math.abs(deltaAfterClose!)).toBeLessThanOrEqual(4);
     });
   });
 });

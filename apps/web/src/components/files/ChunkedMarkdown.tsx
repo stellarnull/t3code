@@ -33,6 +33,7 @@ import {
   MarkdownTocPane,
   resolveActiveHeadingInContainer,
 } from "./MarkdownTocPane";
+import { usePreserveMarkdownTopLine } from "./markdownScrollAnchor";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
@@ -495,6 +496,18 @@ export function ChunkedMarkdown(props: {
   const ignoreNextTocSyncRef = useRef(false);
   const tocSyncFrameRef = useRef<number | null>(null);
   const tocJumpFrameRef = useRef<number | null>(null);
+  const positionKey = previewPositionKey(
+    props.threadRef.environmentId,
+    props.threadRef.threadId,
+    props.cwd,
+    props.relativePath,
+  );
+  const scrollElement = container?.querySelector<HTMLElement>("[data-file-content-focus]") ?? null;
+  const scrollAnchor = usePreserveMarkdownTopLine({
+    scrollElement,
+    resetKey: positionKey,
+    layoutTrigger: `${tocOpen ? "1" : "0"}:${fontScale}`,
+  });
   const syncActiveHeading = () => {
     const node = containerRef.current;
     if (!tocOpen || !node) return;
@@ -534,6 +547,7 @@ export function ChunkedMarkdown(props: {
     };
   }, [tocOpen, container, headings]);
   const handleSelectHeading = (heading: MarkdownHeading) => {
+    scrollAnchor.cancelRestore();
     setActiveHeadingKey(heading.key);
     ignoreNextTocSyncRef.current = true;
     const scrollMounted = (): boolean => {
@@ -543,6 +557,7 @@ export function ChunkedMarkdown(props: {
       if (!row) return false;
       const target = findRenderedHeadingElement(row, heading) ?? row;
       target.scrollIntoView({ block: "start" });
+      scrollAnchor.scheduleCapture();
       return true;
     };
     if (scrollMounted()) return;
@@ -565,12 +580,6 @@ export function ChunkedMarkdown(props: {
   const windowsDrivePaths = useAtomValue(
     configAtom,
     (config) => config?.environment.capabilities.windowsDrivePaths,
-  );
-  const positionKey = previewPositionKey(
-    props.threadRef.environmentId,
-    props.threadRef.threadId,
-    props.cwd,
-    props.relativePath,
   );
   const saved = savedPositions.get(positionKey);
   // The list applies its initial index once, so wait for the saved chunk to stream in.
