@@ -48,8 +48,6 @@ import {
   CircleDotIcon,
   Smartphone,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   FileDiff,
   Files,
   Globe2,
@@ -63,6 +61,7 @@ import {
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -1294,6 +1293,36 @@ function RightPanelTab(
   );
 }
 
+function computeTabScrollbarMetrics(viewport: HTMLDivElement, railWidth: number) {
+  const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  const hasOverflow = maxScrollLeft > TAB_SCROLL_EDGE_TOLERANCE;
+  if (!hasOverflow || railWidth <= 0 || viewport.scrollWidth <= 0) {
+    return { hasOverflow, maxScrollLeft, thumbWidth: 0, maxThumbTravel: 0, thumbOffset: 0 };
+  }
+  const thumbWidth = Math.max(
+    32,
+    Math.min(railWidth, (viewport.clientWidth / viewport.scrollWidth) * railWidth),
+  );
+  const maxThumbTravel = Math.max(0, railWidth - thumbWidth);
+  const thumbOffset =
+    maxScrollLeft > 0 ? (viewport.scrollLeft / maxScrollLeft) * maxThumbTravel : 0;
+  return { hasOverflow, maxScrollLeft, thumbWidth, maxThumbTravel, thumbOffset };
+}
+
+function applyTabScrollbarThumb(
+  viewport: HTMLDivElement,
+  rail: HTMLDivElement | null,
+  thumb: HTMLDivElement | null,
+): boolean {
+  const railWidth = rail?.clientWidth ?? 0;
+  const metrics = computeTabScrollbarMetrics(viewport, railWidth);
+  if (thumb && metrics.hasOverflow && railWidth > 0) {
+    thumb.style.width = `${metrics.thumbWidth}px`;
+    thumb.style.transform = `translateX(${metrics.thumbOffset}px)`;
+  }
+  return metrics.hasOverflow;
+}
+
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1310,11 +1339,17 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     endId: string;
   } | null>(null);
   const [addSurfaceMenuOpen, setAddSurfaceMenuOpen] = useState(false);
-  const [tabScrollState, setTabScrollState] = useState({
-    hasOverflow: false,
-    canScrollLeft: false,
-    canScrollRight: false,
-  });
+  const [hasTabOverflow, setHasTabOverflow] = useState(false);
+  const [tabScrollbarRail, setTabScrollbarRail] = useState<HTMLDivElement | null>(null);
+  const tabScrollbarRailRef = useRef<HTMLDivElement | null>(null);
+  const tabScrollbarThumbRef = useRef<HTMLDivElement | null>(null);
+  const tabScrollbarDragRef = useRef<{
+    readonly pointerId: number;
+    readonly startClientX: number;
+    readonly startScrollLeft: number;
+    readonly maxScrollLeft: number;
+    readonly maxThumbTravel: number;
+  } | null>(null);
   const anchorIndex = selection
     ? props.surfaces.findIndex((surface) => surface.id === selection.anchorId)
     : -1;
@@ -1342,33 +1377,70 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     },
   }));
 
-  const updateTabScrollState = (viewport: HTMLDivElement, availableWidth: number) => {
-    // The arrows take up space in the strip only while the tabs overflow.
-    const hasOverflow = viewport.scrollWidth - availableWidth > TAB_SCROLL_EDGE_TOLERANCE;
-    const canScrollLeft = hasOverflow && viewport.scrollLeft > TAB_SCROLL_EDGE_TOLERANCE;
-    const canScrollRight =
-      hasOverflow &&
-      viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - TAB_SCROLL_EDGE_TOLERANCE;
-    setTabScrollState((current) => {
-      if (
-        current.hasOverflow === hasOverflow &&
-        current.canScrollLeft === canScrollLeft &&
-        current.canScrollRight === canScrollRight
-      ) {
-        return current;
-      }
-      return { hasOverflow, canScrollLeft, canScrollRight };
-    });
+  const syncTabScrollbarThumb = (viewport: HTMLDivElement, rail: HTMLDivElement | null) => {
+    const hasOverflow = applyTabScrollbarThumb(viewport, rail, tabScrollbarThumbRef.current);
+    setHasTabOverflow((current) => (current === hasOverflow ? current : hasOverflow));
   };
 
-  const scrollTabs = (direction: -1 | 1) => {
+  const handleTabScrollbarPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const viewport = tabScrollViewport(tabListRef.current);
+    const rail = tabScrollbarRailRef.current;
+    const thumb = tabScrollbarThumbRef.current;
+    if (!viewport || !rail || !thumb) return;
+
+    const metrics = computeTabScrollbarMetrics(viewport, rail.clientWidth);
+    if (!metrics.hasOverflow || metrics.maxThumbTravel <= 0) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    rail.setPointerCapture(event.pointerId);
+    thumb.dataset.dragging = "true";
+
+    let startScrollLeft = viewport.scrollLeft;
+    if (event.target !== thumb) {
+      const railRect = rail.getBoundingClientRect();
+      const clickX = event.clientX - railRect.left;
+      const targetOffset = Math.min(
+        metrics.maxThumbTravel,
+        Math.max(0, clickX - metrics.thumbWidth / 2),
+      );
+      startScrollLeft = (targetOffset / metrics.maxThumbTravel) * metrics.maxScrollLeft;
+      viewport.scrollLeft = startScrollLeft;
+      syncTabScrollbarThumb(viewport, rail);
+    }
+
+    tabScrollbarDragRef.current = {
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startScrollLeft,
+      maxScrollLeft: metrics.maxScrollLeft,
+      maxThumbTravel: metrics.maxThumbTravel,
+    };
+  };
+
+  const handleTabScrollbarPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = tabScrollbarDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     const viewport = tabScrollViewport(tabListRef.current);
     if (!viewport) return;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    viewport.scrollBy({
-      left: direction * Math.max(120, viewport.clientWidth * 0.75),
-      behavior: reduceMotion ? "auto" : "smooth",
-    });
+    const deltaX = event.clientX - drag.startClientX;
+    const nextScrollLeft =
+      drag.startScrollLeft + (deltaX / drag.maxThumbTravel) * drag.maxScrollLeft;
+    viewport.scrollLeft = Math.min(drag.maxScrollLeft, Math.max(0, nextScrollLeft));
+    syncTabScrollbarThumb(viewport, tabScrollbarRailRef.current);
+  };
+
+  const handleTabScrollbarPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = tabScrollbarDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    tabScrollbarDragRef.current = null;
+    if (tabScrollbarThumbRef.current) {
+      delete tabScrollbarThumbRef.current.dataset.dragging;
+    }
+    if (tabScrollbarRailRef.current?.hasPointerCapture(event.pointerId)) {
+      tabScrollbarRailRef.current.releasePointerCapture(event.pointerId);
+    }
   };
 
   const addSurfaceActions = [
@@ -1671,10 +1743,27 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   // A newly active tab, or tabs that start overflowing, can sit outside the scrolled strip.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the active tab DOM node into view after it changes or the tab strip starts overflowing
   useEffect(() => {
-    if (!props.activeSurfaceId || !tabScrollState.hasOverflow) return;
+    if (!props.activeSurfaceId || !hasTabOverflow) return;
     const activeTab = tabListRef.current?.querySelector<HTMLElement>("[data-active-tab='true']");
     activeTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [props.activeSurfaceId, tabScrollState.hasOverflow]);
+  }, [props.activeSurfaceId, hasTabOverflow]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the tab scrollbar thumb synced with rail size once mounted
+  useEffect(() => {
+    if (!tabScrollbarRail) return;
+    const viewport = tabScrollViewport(tabListRef.current);
+    if (!viewport) return;
+    const sync = () => {
+      const hasOverflow = applyTabScrollbarThumb(
+        viewport,
+        tabScrollbarRail,
+        tabScrollbarThumbRef.current,
+      );
+      setHasTabOverflow((current) => (current === hasOverflow ? current : hasOverflow));
+    };
+    sync();
+    return observeResize(tabScrollbarRail, sync);
+  }, [tabScrollbarRail]);
 
   const attachTabStrip = (strip: HTMLDivElement | null) => {
     const list = strip?.querySelector<HTMLDivElement>("[data-right-panel-tab-list]");
@@ -1682,7 +1771,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if (!strip || !list || !viewport) return;
     tabListRef.current = list;
 
-    const update = () => updateTabScrollState(viewport, strip.clientWidth);
+    const update = () => syncTabScrollbarThumb(viewport, tabScrollbarRailRef.current);
     // Only a vertical mouse wheel is translated. Horizontal input scrolls natively, since
     // consuming it keeps Chromium from starting the gesture scroll that swipe navigation tracks.
     const handleWheel = (event: WheelEvent) => {
@@ -1760,14 +1849,17 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         )}
         data-right-panel-tabbar
       >
-        <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
+        <div
+          ref={attachTabStrip}
+          className="relative flex h-full min-w-0 flex-1 flex-col justify-center"
+        >
           <ScrollArea
             radius="none"
             hideScrollbars
             scrollFade
-            className="min-w-0 flex-1"
+            className={cn("min-w-0 flex-1", hasTabOverflow && "mb-2")}
             data-drag-region-clipped-no-drag={
-              ownsDesktopTitleBar && tabScrollState.hasOverflow ? "" : undefined
+              ownsDesktopTitleBar && hasTabOverflow ? "" : undefined
             }
             data-right-panel-tab-list
             onKeyDown={(event) => {
@@ -1926,52 +2018,29 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
               ) : null}
             </div>
           </ScrollArea>
-          {tabScrollState.hasOverflow ? (
+          {hasTabOverflow ? (
             <div
-              className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]"
-              role="group"
+              data-right-panel-tab-scrollbar=""
               aria-label={gt`Scroll panel tabs`}
+              className="absolute inset-x-0 bottom-0 z-10 flex h-2.5 items-center rounded-full [-webkit-app-region:no-drag] transition-colors select-none"
             >
-              <SharedTooltipTrigger
-                render={
-                  <span className="inline-flex">
-                    <Button
-                      aria-label={gt`Scroll tabs left`}
-                      disabled={!tabScrollState.canScrollLeft}
-                      onClick={() => scrollTabs(-1)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <ChevronLeft />
-                    </Button>
-                  </span>
-                }
-                label={
-                  <>
-                    <T>Scroll tabs left</T>
-                  </>
-                }
-              />
-              <SharedTooltipTrigger
-                render={
-                  <span className="inline-flex">
-                    <Button
-                      aria-label={gt`Scroll tabs right`}
-                      disabled={!tabScrollState.canScrollRight}
-                      onClick={() => scrollTabs(1)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <ChevronRight />
-                    </Button>
-                  </span>
-                }
-                label={
-                  <>
-                    <T>Scroll tabs right</T>
-                  </>
-                }
-              />
+              <div
+                ref={(node) => {
+                  tabScrollbarRailRef.current = node;
+                  setTabScrollbarRail(node);
+                }}
+                className="relative flex h-full w-full cursor-pointer items-center touch-none"
+                onPointerDown={handleTabScrollbarPointerDown}
+                onPointerMove={handleTabScrollbarPointerMove}
+                onPointerUp={handleTabScrollbarPointerEnd}
+                onPointerCancel={handleTabScrollbarPointerEnd}
+              >
+                <div
+                  ref={tabScrollbarThumbRef}
+                  data-right-panel-tab-scrollbar-thumb=""
+                  className="h-1.5 rounded-full transition-colors"
+                />
+              </div>
             </div>
           ) : null}
         </div>

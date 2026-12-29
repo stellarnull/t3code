@@ -2688,6 +2688,20 @@ code {
   background-color: var(--app-scrollbar-thumb-hover);
 }
 
+/* Horizontal scrollbar below overflowing right-panel file tabs. */
+[data-right-panel-tab-scrollbar]:hover {
+  background-color: color-mix(in srgb, var(--muted-foreground) 12%, transparent);
+}
+
+[data-right-panel-tab-scrollbar-thumb] {
+  background-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+}
+
+[data-right-panel-tab-scrollbar]:hover [data-right-panel-tab-scrollbar-thumb],
+[data-right-panel-tab-scrollbar-thumb][data-dragging="true"] {
+  background-color: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+}
+
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);

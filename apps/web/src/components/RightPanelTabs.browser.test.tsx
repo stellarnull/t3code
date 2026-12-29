@@ -299,3 +299,83 @@ it("closes the tab even when the pointer moves past the drag threshold", async (
   expect(onMoveSurfaces).not.toHaveBeenCalled();
   expect(onCloseSurface).toHaveBeenCalledExactlyOnceWith(DIFF_SURFACE);
 });
+
+describe("tab strip horizontal scrollbar", () => {
+  it("renders a draggable horizontal scrollbar below overflowing file tabs", async () => {
+    const fileSurfaces: RightPanelSurface[] = Array.from({ length: 12 }, (_, index) => ({
+      id: `file:src/CustomEvent_${index}.cs`,
+      kind: "file",
+      relativePath: `src/CustomEvent_${index}.cs`,
+      revealLine: null,
+      revealRequestId: 0,
+    }));
+
+    await using screen = await render(
+      <div className="flex h-[320px] w-[420px] flex-col">
+        {panel(fileSurfaces[0]!, fileSurfaces)}
+      </div>,
+    );
+
+    const { scrollbar, thumb, viewport, activeTab } = await vi.waitFor(() => {
+      const bar = screen.container.querySelector<HTMLElement>("[data-right-panel-tab-scrollbar]");
+      const barThumb = screen.container.querySelector<HTMLElement>(
+        "[data-right-panel-tab-scrollbar-thumb]",
+      );
+      const vp = screen.container.querySelector<HTMLElement>(
+        '[data-right-panel-tab-list] [data-slot="scroll-area-viewport"]',
+      );
+      const tab = screen.container.querySelector<HTMLElement>("[data-active-tab='true']");
+      expect(bar).not.toBeNull();
+      expect(barThumb).not.toBeNull();
+      expect(vp).not.toBeNull();
+      expect(tab).not.toBeNull();
+      expect(vp!.scrollWidth).toBeGreaterThan(vp!.clientWidth + 100);
+      expect(barThumb!.getBoundingClientRect().width).toBeGreaterThanOrEqual(32);
+      return { scrollbar: bar!, thumb: barThumb!, viewport: vp!, activeTab: tab! };
+    });
+
+    // Positioned below the tab labels and tall enough to grab easily.
+    const barRect = scrollbar.getBoundingClientRect();
+    const tabRect = activeTab.getBoundingClientRect();
+    expect(barRect.top).toBeGreaterThanOrEqual(tabRect.bottom - 2);
+    expect(barRect.height).toBeGreaterThanOrEqual(8);
+    expect(thumb.getBoundingClientRect().height).toBeGreaterThanOrEqual(5);
+
+    // Dragging the thumb scrolls the tab strip horizontally.
+    const thumbRect = thumb.getBoundingClientRect();
+    const rail = thumb.parentElement!;
+    await act(() => {
+      rail.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: thumbRect.left + thumbRect.width / 2,
+          pointerId: 1,
+          pointerType: "mouse",
+        }),
+      );
+      rail.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          button: 0,
+          clientX: thumbRect.left + thumbRect.width / 2 + 120,
+          pointerId: 1,
+          pointerType: "mouse",
+        }),
+      );
+      rail.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          button: 0,
+          clientX: thumbRect.left + thumbRect.width / 2 + 120,
+          pointerId: 1,
+          pointerType: "mouse",
+        }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(viewport.scrollLeft).toBeGreaterThan(100);
+    });
+  });
+});
